@@ -273,6 +273,7 @@ OnSignal = async signal =>
     try
     {
         if (signal.Kind != GameSessionSignalKind.RestartOffer) return;
+        pc.SetIceServers(latest.Urls, latest.Username, latest.Password); // newest credentials (KeepFreshAsync or the move)
         var answer = await pc.CreateAnswer(signal.Payload); // waits for full gathering
         await Send(GameSessionSignalKind.RestartAnswer, answer);
     }
