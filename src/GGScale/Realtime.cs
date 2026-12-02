@@ -350,6 +350,7 @@ namespace GGScale
         private readonly RealtimeOptions _options;
         private readonly IGGClock _clock;
         private readonly IGGScaleLogger? _logger;
+        private readonly Action<RealtimeMessage>? _onRelayDraining;
         private readonly AsyncBoundedQueue<RealtimeMessage> _queue;
         private readonly CancellationTokenSource _lifecycle = new CancellationTokenSource();
         private readonly object _rngLock = new object();
@@ -360,8 +361,9 @@ namespace GGScale
         private int _droppedTotal;
         private int _closed;
 
-        internal RealtimeClient(Func<CancellationToken, Task> connect, ISocketAdapter adapter, RealtimeOptions options, IGGClock clock, IGGScaleLogger? logger)
+        internal RealtimeClient(Func<CancellationToken, Task> connect, ISocketAdapter adapter, RealtimeOptions options, IGGClock clock, IGGScaleLogger? logger, Action<RealtimeMessage>? onRelayDraining = null)
         {
+            _onRelayDraining = onRelayDraining;
             _connect = connect;
             _adapter = adapter;
             _options = options;
@@ -576,6 +578,18 @@ namespace GGScale
                 catch (FormatException)
                 {
                     EmitWs("malformed_frame");
+                    continue;
+                }
+                if (msg.Type == "relay.draining" && _onRelayDraining != null)
+                {
+                    try
+                    {
+                        _onRelayDraining(msg);
+                    }
+                    catch (Exception)
+                    {
+                        EmitWs("relay_move_failed");
+                    }
                     continue;
                 }
                 _queue.TryWrite(msg, out var dropped);

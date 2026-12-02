@@ -88,9 +88,13 @@ namespace GGScale
 
         /// <summary>The client's time source, for services that wait (relay credential refresh).</summary>
         internal IGGClock ClientClock => _clock;
+
+        /// <summary>Cancelled when the client is disposed; stops pending background work.</summary>
+        internal CancellationToken ShutdownToken => _shutdown.Token;
         private readonly ITransport _rawTransport;
         private readonly RetryingTransport _retrying;
         private readonly IGGScaleLogger? _logger;
+        private readonly CancellationTokenSource _shutdown = new CancellationTokenSource();
         private Session? _session;
 
         /// <summary>Creates a client. Throws ArgumentException when options are incomplete.</summary>
@@ -469,7 +473,8 @@ namespace GGScale
                 await socket.ConnectAsync(uri, ApiKey, session.AccessToken, ct).ConfigureAwait(false);
             }
 
-            var client = new RealtimeClient(Connect, socket, realtimeOptions, _clock, _logger);
+            var client = new RealtimeClient(Connect, socket, realtimeOptions, _clock, _logger,
+                msg => _ = Relay.HandleDrainingAsync(msg.Payload, CancellationToken.None));
             await client.StartAsync(cancellationToken).ConfigureAwait(false);
             return client;
         }
@@ -490,6 +495,7 @@ namespace GGScale
         /// <summary>Releases the refresh lock and any transport the client created itself.</summary>
         public void Dispose()
         {
+            _shutdown.Cancel();
             _refreshLock.Dispose();
             if (_ownsTransport && _rawTransport is IDisposable owned)
             {
