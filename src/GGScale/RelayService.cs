@@ -127,6 +127,7 @@ namespace GGScale
         private readonly GGScaleClient _client;
         private readonly object _mu = new object();
         private readonly Random _rng = new Random();
+        private readonly HashSet<string> _moving = new HashSet<string>();
         private RelayCredentialsRequest? _lastRequest;
         private RelayCredentials? _lastCredentials;
 
@@ -256,6 +257,7 @@ namespace GGScale
 
         private async Task MoveAsync(JsonValue payload, CancellationToken ct)
         {
+            ct.ThrowIfCancellationRequested();
             RelayCredentialsRequest? last;
             RelayCredentials? lastCreds;
             lock (_mu)
@@ -281,6 +283,28 @@ namespace GGScale
             {
                 return;
             }
+            lock (_mu)
+            {
+                if (!_moving.Add(moveFrom))
+                {
+                    return;
+                }
+            }
+            try
+            {
+                await MoveFromAsync(moveFrom, draining, payload, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                lock (_mu)
+                {
+                    _moving.Remove(moveFrom);
+                }
+            }
+        }
+
+        private async Task MoveFromAsync(string moveFrom, List<string> draining, JsonValue payload, CancellationToken ct)
+        {
             var moveBy = DateTimeOffset.Parse(payload.OptString("move_by") ?? string.Empty, System.Globalization.CultureInfo.InvariantCulture);
             var clock = _client.ClientClock;
             var max = moveBy - clock.UtcNow;
@@ -289,6 +313,16 @@ namespace GGScale
             if (wait > TimeSpan.Zero)
             {
                 await clock.DelayAsync(wait, ct).ConfigureAwait(false);
+            }
+
+            RelayCredentialsRequest? last;
+            lock (_mu)
+            {
+                last = _lastRequest;
+                if (last == null || _lastCredentials == null || !_lastCredentials.Urls.Contains(moveFrom))
+                {
+                    return; // a newer credential call already left the draining relay
+                }
             }
 
             RelayCredentials creds;

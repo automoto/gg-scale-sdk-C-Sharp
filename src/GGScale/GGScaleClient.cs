@@ -496,7 +496,6 @@ namespace GGScale
         public void Dispose()
         {
             _shutdown.Cancel();
-            _shutdown.Dispose();
             _refreshLock.Dispose();
             if (_ownsTransport && _rawTransport is IDisposable owned)
             {

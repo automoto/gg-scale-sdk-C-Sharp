@@ -277,5 +277,71 @@ namespace GGScale.Tests
             Assert.Equal("turn:b", string.Join(",", e.Credentials.Urls));
             await rc.DisposeAsync();
         }
+
+        [Fact]
+        public async Task Dispose_twice_should_not_throw_and_a_late_notice_should_do_nothing()
+        {
+            var ft = new FakeTransport();
+            ft.EnqueueResult(Creds("turn:a"));
+            var logger = new RecordingLogger();
+            var c = NewClient(ft, new FakeClock(Start), logger);
+            await c.Relay.GetCredentialsAsync("m1", "us-east");
+            var raised = false;
+            c.Relay.RelayMoveRequested += (_, _) => raised = true;
+            c.Relay.Jitter = _ => TimeSpan.Zero;
+
+            c.Dispose();
+            c.Dispose();
+            await c.Relay.HandleDrainingAsync(Notice(Start.AddMinutes(10), "turn:a"), default);
+
+            Assert.False(raised);
+            Assert.Equal(1, ft.CallCount);
+            Assert.Empty(logger.WsEvents);
+        }
+
+        [Fact]
+        public async Task Same_notice_twice_in_flight_should_move_once()
+        {
+            var (c, ft, _, events) = await WithCredsAsync("turn:a");
+            var inside = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            c.Relay.Jitter = _ => TimeSpan.FromSeconds(1);
+            var notice = Notice(Start.AddMinutes(10), "turn:a");
+            ft.EnqueueStep(async (_, _) =>
+            {
+                inside.TrySetResult(true);
+                await release.Task;
+                return new GGResponse(200, Creds("turn:b"));
+            });
+
+            var first = c.Relay.HandleDrainingAsync(notice, default);
+            await inside.Task;
+            await c.Relay.HandleDrainingAsync(notice, default);
+            release.SetResult(true);
+            await first;
+
+            Assert.Single(events);
+            Assert.Equal(2, ft.CallCount);
+        }
+
+        [Fact]
+        public async Task Move_should_be_skipped_when_a_newer_call_already_left_the_draining_relay()
+        {
+            var (c, ft, _, events) = await WithCredsAsync("turn:a");
+            ft.EnqueueResult(Creds("turn:c"));
+            var before = ft.CallCount;
+            var notice = Notice(Start.AddMinutes(10), "turn:a");
+
+            // The game fetches new credentials while the move waits in jitter.
+            c.Relay.Jitter = _ =>
+            {
+                c.Relay.GetCredentialsAsync("m1", "us-east").GetAwaiter().GetResult();
+                return TimeSpan.FromSeconds(1);
+            };
+            await c.Relay.HandleDrainingAsync(notice, default);
+
+            Assert.Empty(events);
+            Assert.Equal(before + 1, ft.CallCount);
+        }
     }
 }

@@ -211,7 +211,7 @@ session's signals mailbox:
 
 ### Keep relayed sessions through relay deploys
 
-Games must handle the relay move (see README) to keep relayed sessions through relay deploys.
+Games must handle the relay move to keep relayed sessions through relay deploys.
 
 When a relay starts to drain, the server sends a `relay.draining` notice to
 every open realtime connection. The SDK handles it: if your last credentials
@@ -219,34 +219,80 @@ use the draining relay, it waits a random 0 to 60 seconds (less when `MoveBy`
 is near), fetches new credentials for the same match and region, and raises
 `Relay.RelayMoveRequested`. The notice needs an open realtime connection
 during the match. `WaitForMatchAsync` closes its own connection, so call
-`DialRealtimeAsync` after it. The first `Relay.GetCredentialsAsync` call also
-starts the tracking. A failed move request is logged to the SDK logger and
-raises nothing.
+`DialRealtimeAsync` after it. Tracking starts with your first
+`Relay.GetCredentialsAsync` call. A failed move request is logged to the SDK
+logger and raises nothing.
 
-Restart ICE with the new credentials at once, or at the next break in your
-game, but before `MoveBy`:
+The SDK only gets credentials. Your game owns WebRTC, so it must restart ICE
+with them before `MoveBy`. The samples below are pseudocode: `pc`,
+`SetIceServers`, `CreateOffer`, `Send` and `OnSignal` stand for your WebRTC
+library and your signaling code. Follow the steps of "Recover from a relay
+restart" above:
+
+- Only the peer with the lower player ID creates the restart offer. The other
+  peer answers it.
+- Create the offer with ICE restart enabled, after you set the new ICE
+  servers.
+- Trickle ICE is not supported, so wait for ICE gathering to complete and send
+  an offer that carries all candidates. The answerer does the same.
+- Send the offer as `GameSessionSignalKind.RestartOffer` and the answer as
+  `GameSessionSignalKind.RestartAnswer` through the session's signals mailbox.
 
 ```csharp
-client.Relay.RelayMoveRequested += (_, e) =>
+// Pseudocode for the game's WebRTC library.
+client.Relay.RelayMoveRequested += async (_, e) =>
 {
-    UpdateIceServers(e.Credentials.Urls, e.Credentials.Username, e.Credentials.Password);
-    RestartIce(deadline: e.MoveBy);
+    try
+    {
+        pc.SetIceServers(e.Credentials.Urls, e.Credentials.Username, e.Credentials.Password);
+        if (myPlayerId < peerPlayerId)
+        {
+            var offer = await pc.CreateOffer(iceRestart: true); // waits for full gathering
+            await Send(GameSessionSignalKind.RestartOffer, offer);
+        }
+        // The other peer answers in OnSignal below.
+    }
+    catch (Exception ex)
+    {
+        Log(ex); // never let an async void handler throw
+    }
+};
+
+OnSignal = async signal =>
+{
+    try
+    {
+        if (signal.Kind != GameSessionSignalKind.RestartOffer) return;
+        var answer = await pc.CreateAnswer(signal.Payload); // waits for full gathering
+        await Send(GameSessionSignalKind.RestartAnswer, answer);
+    }
+    catch (Exception ex)
+    {
+        Log(ex);
+    }
 };
 ```
 
 Also recover from a lost relay without a notice. When the ICE connection state
 stays `failed` or `disconnected` for 3 to 5 seconds, get new credentials and
-restart ICE:
+restart ICE with the same steps:
 
 ```csharp
-pc.OnIceConnectionChange += async state =>
+// Pseudocode: IceConnectionState and RestartIceWith are placeholders.
+pc.OnIceConnectionStateChange += async state =>
 {
-    if (state != IceState.Failed && state != IceState.Disconnected) return;
-    await Task.Delay(TimeSpan.FromSeconds(4));
-    if (pc.IceState == IceState.Connected) return;
-    var creds = await client.Relay.GetCredentialsAsync(matchId, region);
-    UpdateIceServers(creds.Urls, creds.Username, creds.Password);
-    RestartIce();
+    try
+    {
+        if (state != "failed" && state != "disconnected") return;
+        await Task.Delay(TimeSpan.FromSeconds(4));
+        if (pc.IceConnectionState == "connected") return;
+        var creds = await client.Relay.GetCredentialsAsync(matchId, region);
+        await RestartIceWith(creds); // the steps above
+    }
+    catch (Exception ex)
+    {
+        Log(ex);
+    }
 };
 ```
 
