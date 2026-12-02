@@ -209,6 +209,47 @@ session's signals mailbox:
 5. Count signals: the mailbox allows 30 signals per minute per sender per
    session.
 
+### Keep relayed sessions through relay deploys
+
+Games must handle the relay move (see README) to keep relayed sessions through relay deploys.
+
+When a relay starts to drain, the server sends a `relay.draining` notice to
+every open realtime connection. The SDK handles it: if your last credentials
+use the draining relay, it waits a random 0 to 60 seconds (less when `MoveBy`
+is near), fetches new credentials for the same match and region, and raises
+`Relay.RelayMoveRequested`. The notice needs an open realtime connection
+during the match. `WaitForMatchAsync` closes its own connection, so call
+`DialRealtimeAsync` after it. The first `Relay.GetCredentialsAsync` call also
+starts the tracking. A failed move request is logged to the SDK logger and
+raises nothing.
+
+Restart ICE with the new credentials at once, or at the next break in your
+game, but before `MoveBy`:
+
+```csharp
+client.Relay.RelayMoveRequested += (_, e) =>
+{
+    UpdateIceServers(e.Credentials.Urls, e.Credentials.Username, e.Credentials.Password);
+    RestartIce(deadline: e.MoveBy);
+};
+```
+
+Also recover from a lost relay without a notice. When the ICE connection state
+stays `failed` or `disconnected` for 3 to 5 seconds, get new credentials and
+restart ICE:
+
+```csharp
+pc.OnIceConnectionChange += async state =>
+{
+    if (state != IceState.Failed && state != IceState.Disconnected) return;
+    await Task.Delay(TimeSpan.FromSeconds(4));
+    if (pc.IceState == IceState.Connected) return;
+    var creds = await client.Relay.GetCredentialsAsync(matchId, region);
+    UpdateIceServers(creds.Urls, creds.Username, creds.Password);
+    RestartIce();
+};
+```
+
 ## Defaults
 
 ### HTTP retries

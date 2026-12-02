@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using GGScale.Json;
@@ -93,14 +94,74 @@ namespace GGScale
     }
 
     /// <summary>
+    /// Data for <see cref="RelayService.RelayMoveRequested"/>: the relay you
+    /// are on is draining and new credentials point at another relay.
+    /// </summary>
+    public sealed class RelayMoveRequestedEventArgs : EventArgs
+    {
+        internal RelayMoveRequestedEventArgs(RelayCredentials credentials, DateTimeOffset moveBy, IReadOnlyList<string> drainingUrls)
+        {
+            Credentials = credentials;
+            MoveBy = moveBy;
+            DrainingUrls = drainingUrls;
+        }
+
+        /// <summary>New credentials. Restart ICE with them before <see cref="MoveBy"/>.</summary>
+        public RelayCredentials Credentials { get; }
+
+        /// <summary>When the draining relay stops.</summary>
+        public DateTimeOffset MoveBy { get; }
+
+        /// <summary>The TURN URLs of the draining relay(s), from the server notice.</summary>
+        public IReadOnlyList<string> DrainingUrls { get; }
+    }
+
+    /// <summary>
     /// POST /v1/relay/credentials. Reach it via
     /// <see cref="GGScaleClient.Relay"/>.
     /// </summary>
     public sealed class RelayService
     {
-        private readonly GGScaleClient _client;
+        private static readonly TimeSpan MaxJitter = TimeSpan.FromSeconds(60);
 
-        internal RelayService(GGScaleClient client) => _client = client;
+        private readonly GGScaleClient _client;
+        private readonly object _mu = new object();
+        private readonly Random _rng = new Random();
+        private RelayCredentialsRequest? _lastRequest;
+        private RelayCredentials? _lastCredentials;
+
+        internal RelayService(GGScaleClient client)
+        {
+            _client = client;
+            Jitter = max =>
+            {
+                lock (_rng)
+                {
+                    return TimeSpan.FromTicks((long)(_rng.NextDouble() * max.Ticks));
+                }
+            };
+        }
+
+        /// <summary>
+        /// Raised when the relay of the last credentials is draining and new
+        /// credentials are ready. It needs an open realtime connection
+        /// (<see cref="GGScaleClient.DialRealtimeAsync(ISocketAdapter?, CancellationToken)"/>)
+        /// and at least one earlier credential request. Restart ICE with
+        /// <see cref="RelayMoveRequestedEventArgs.Credentials"/> before
+        /// <see cref="RelayMoveRequestedEventArgs.MoveBy"/>. Handlers run on a
+        /// background task, not the realtime read loop.
+        /// </summary>
+        public event EventHandler<RelayMoveRequestedEventArgs>? RelayMoveRequested;
+
+        /// <summary>Random wait before a move; the input is the maximum. Set only in tests.</summary>
+        internal Func<TimeSpan, TimeSpan> Jitter { get; set; }
+
+        /// <summary>
+        /// Returns a fresh TURN credential pair for a match and preferred
+        /// region. See <see cref="GetCredentialsAsync(RelayCredentialsRequest, CancellationToken)"/>.
+        /// </summary>
+        public Task<RelayCredentials> GetCredentialsAsync(string? matchId, string? region, CancellationToken cancellationToken = default) =>
+            GetCredentialsAsync(new RelayCredentialsRequest { MatchId = matchId, Region = region }, cancellationToken);
 
         /// <summary>
         /// Returns a fresh TURN credential pair scoped to the current
@@ -132,6 +193,13 @@ namespace GGScale
             {
                 throw new ArgumentNullException(nameof(request));
             }
+            var creds = await FetchAsync(request, null, cancellationToken).ConfigureAwait(false);
+            Remember(request, creds);
+            return creds;
+        }
+
+        private async Task<RelayCredentials> FetchAsync(RelayCredentialsRequest request, string? moveFrom, CancellationToken cancellationToken)
+        {
             var req = new GGRequest
             {
                 Method = "POST",
@@ -147,8 +215,96 @@ namespace GGScale
             {
                 req.AddQuery("region", request.Region!);
             }
+            if (moveFrom != null)
+            {
+                req.AddQuery("move_from", moveFrom);
+            }
             var resp = await _client.CallProtectedAsync(req, cancellationToken).ConfigureAwait(false);
             return RelayCredentials.FromJson(resp);
+        }
+
+        private void Remember(RelayCredentialsRequest request, RelayCredentials creds)
+        {
+            var copy = new RelayCredentialsRequest { MatchId = request.MatchId, Region = request.Region };
+            lock (_mu)
+            {
+                _lastRequest = copy;
+                _lastCredentials = creds;
+            }
+        }
+
+        /// <summary>
+        /// Handles a relay.draining notice. Never throws: a failed request is
+        /// logged and dropped, and shutdown stops a pending move.
+        /// </summary>
+        internal async Task HandleDrainingAsync(JsonValue payload, CancellationToken cancellationToken)
+        {
+            try
+            {
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _client.ShutdownToken);
+                await MoveAsync(payload, cts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Disposed or cancelled: stop quietly.
+            }
+            catch (Exception)
+            {
+                _client.EmitWsEvent(new GGWsEventRecord("relay_move_failed"));
+            }
+        }
+
+        private async Task MoveAsync(JsonValue payload, CancellationToken ct)
+        {
+            RelayCredentialsRequest? last;
+            RelayCredentials? lastCreds;
+            lock (_mu)
+            {
+                last = _lastRequest;
+                lastCreds = _lastCredentials;
+            }
+            if (last == null || lastCreds == null)
+            {
+                return;
+            }
+            var draining = new List<string>();
+            var urls = payload.Opt("turn_urls");
+            if (urls != null && urls.Kind == JsonKind.Array)
+            {
+                foreach (var item in urls.Items)
+                {
+                    draining.Add(item.AsString());
+                }
+            }
+            var moveFrom = draining.Find(u => lastCreds.Urls.Contains(u));
+            if (moveFrom == null)
+            {
+                return;
+            }
+            var moveBy = DateTimeOffset.Parse(payload.OptString("move_by") ?? string.Empty, System.Globalization.CultureInfo.InvariantCulture);
+            var clock = _client.ClientClock;
+            var max = moveBy - clock.UtcNow;
+            max = max < TimeSpan.Zero ? TimeSpan.Zero : (max > MaxJitter ? MaxJitter : max);
+            var wait = Jitter(max);
+            if (wait > TimeSpan.Zero)
+            {
+                await clock.DelayAsync(wait, ct).ConfigureAwait(false);
+            }
+
+            RelayCredentials creds;
+            try
+            {
+                creds = await FetchAsync(last, moveFrom, ct).ConfigureAwait(false);
+            }
+            catch (GGScaleException ex) when (ex.IsForbidden && !string.IsNullOrEmpty(last.MatchId))
+            {
+                // A matchmade session older than 24 hours has no match record.
+                last = new RelayCredentialsRequest { Region = last.Region };
+                creds = await FetchAsync(last, moveFrom, ct).ConfigureAwait(false);
+            }
+            Remember(last, creds);
+            ct.ThrowIfCancellationRequested();
+            RelayMoveRequested?.Invoke(this, new RelayMoveRequestedEventArgs(creds, moveBy, draining));
         }
 
         private static readonly TimeSpan RetryMin = TimeSpan.FromSeconds(1);
