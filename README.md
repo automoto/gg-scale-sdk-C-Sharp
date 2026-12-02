@@ -100,7 +100,7 @@ Other login strategies: `EmailPasswordAuth`, `CustomTokenAuth`, `SteamAuth`, and
 | `Matchmaker` | `CreateTicketAsync`, `GetTicketAsync`, `CancelTicketAsync`, `WaitForMatchAsync`, `ConnectP2PAsync` |
 | `Parties` | `CreateAsync`, `CurrentAsync`, `GetAsync`, `UpdateAsync`, `DisbandAsync`, `HeartbeatAsync`, `JoinByCodeAsync`, `LeaveAsync`, `SetReadyAsync`, `KickAsync`, `CreateCodeAsync`, `RevokeCodeAsync`, `InviteFriendAsync`, `ListInvitesAsync`, `AcceptInviteAsync`, `DeclineInviteAsync`, `QueueAsync`, `CancelQueueAsync`, `RematchAsync`, `WatchAsync`, `WaitForMatchAsync` |
 | `Fleets` | `ListServersAsync` (`SendHeartbeatAsync` is obsolete; use `Server.FleetHeartbeatAsync`) |
-| `Relay` | `GetCredentialsAsync` (match scope, preferred region), `KeepFreshAsync` |
+| `Relay` | `GetCredentialsAsync` (match scope, preferred region), `KeepFreshAsync`, `RelayMoveRequested` event |
 | `Realtime` | `CreateTicketAsync` (one-time WebSocket ticket) |
 | `Server` | `VerifySessionAsync`, `FleetHeartbeatAsync`, `SubmitScoreAsync`, `PlayerRemoteAddrsAsync`, `GetPlayerStorageAsync`, `PutPlayerStorageAsync`, `ListPlayerStorageAsync`, `ListAllStorageAsync` (secret API key) |
 | `Health` | `GetAsync` |
@@ -177,11 +177,16 @@ minutes) and the TURN URLs of the relays that take new sessions. Pass a
 URLs span regions. When no relay is available the server answers 503 with
 `RetryAfter`, and the call is retried within the client's retry policy.
 
-Keep credentials fresh for the whole session. The relay refuses an allocation
-refresh signed with an expired credential, so a session that keeps its first
-credentials loses its relay after about 10 minutes. `KeepFreshAsync` fetches
-new credentials at 80% of each TTL and passes them to your callback, which
-updates the peer connection's ICE servers:
+With a match id, the server answers 403 when the match record is gone (24
+hours after the match). A relay move retries once without the match id, but
+`GetCredentialsAsync` does not retry that request. Catch the error (`IsForbidden`) and ask again without the match id, as the
+recovery sample below does.
+
+A relayed session keeps its relay for up to 24 hours (a server setting).
+Keep credentials fresh for the whole session anyway, so that an ICE restart
+has valid credentials. `KeepFreshAsync` fetches new credentials at 80% of each
+TTL and passes them to your callback, which updates the peer connection's ICE
+servers:
 
 ```csharp
 _ = client.Relay.KeepFreshAsync(
@@ -214,14 +219,17 @@ session's signals mailbox:
 Games must handle the relay move to keep relayed sessions through relay deploys.
 
 When a relay starts to drain, the server sends a `relay.draining` notice to
-every open realtime connection. The SDK handles it: if your last credentials
-use the draining relay, it waits a random 0 to 60 seconds (less when `MoveBy`
+every open realtime connection. The SDK handles it: if the relay is in any
+credentials issued to this client (the SDK keeps the last 64 TURN URLs), it
+waits a random 0 to 60 seconds (less when `MoveBy`
 is near), fetches new credentials for the same match and region, and raises
 `Relay.RelayMoveRequested`. The notice needs an open realtime connection
 during the match. `WaitForMatchAsync` closes its own connection, so call
 `DialRealtimeAsync` after it. Tracking starts with your first
-`Relay.GetCredentialsAsync` call. A failed move request is logged to the SDK
-logger and raises nothing.
+`Relay.GetCredentialsAsync` call. A failed move request raises nothing. The
+SDK logger gets a `relay_move_failed` event through `IGGScaleLogger.OnWsEvent`.
+When no relayed session is live (for example, back in the lobby), ignore
+`RelayMoveRequested`.
 
 The SDK only gets credentials. Your game owns WebRTC, so it must restart ICE
 with them before `MoveBy`. The samples below are pseudocode: `pc`,
@@ -237,6 +245,8 @@ restart" above:
   an offer that carries all candidates. The answerer does the same.
 - Send the offer as `GameSessionSignalKind.RestartOffer` and the answer as
   `GameSessionSignalKind.RestartAnswer` through the session's signals mailbox.
+- The answering peer sets its newest credentials as the ICE servers before it
+  answers.
 
 ```csharp
 // Pseudocode for the game's WebRTC library.
@@ -286,7 +296,16 @@ pc.OnIceConnectionStateChange += async state =>
         if (state != "failed" && state != "disconnected") return;
         await Task.Delay(TimeSpan.FromSeconds(4));
         if (pc.IceConnectionState == "connected") return;
-        var creds = await client.Relay.GetCredentialsAsync(matchId, region);
+        RelayCredentials creds;
+        try
+        {
+            creds = await client.Relay.GetCredentialsAsync(matchId, region);
+        }
+        catch (GGScaleException ex) when (ex.IsForbidden && matchId != null)
+        {
+            // The match record is gone after 24 hours. Ask once without it.
+            creds = await client.Relay.GetCredentialsAsync(null, region);
+        }
         await RestartIceWith(creds); // the steps above
     }
     catch (Exception ex)

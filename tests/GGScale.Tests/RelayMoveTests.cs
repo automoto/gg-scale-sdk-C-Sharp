@@ -325,23 +325,61 @@ namespace GGScale.Tests
         }
 
         [Fact]
-        public async Task Move_should_be_skipped_when_a_newer_call_already_left_the_draining_relay()
+        public async Task Move_should_fire_when_KeepFresh_already_fetched_another_relay()
         {
             var (c, ft, _, events) = await WithCredsAsync("turn:a");
             ft.EnqueueResult(Creds("turn:c"));
-            var before = ft.CallCount;
-            var notice = Notice(Start.AddMinutes(10), "turn:a");
+            await c.Relay.GetCredentialsAsync("m1", "us-east"); // a KeepFresh tick
 
-            // The game fetches new credentials while the move waits in jitter.
+            await c.Relay.HandleDrainingAsync(Notice(Start.AddMinutes(10), "turn:a"), default);
+
+            Assert.Single(events);
+            Assert.Equal("turn:a", ft.LastRequest!.QueryValue("move_from"));
+        }
+
+        [Fact]
+        public async Task Move_should_use_the_newest_request_when_a_call_lands_during_jitter()
+        {
+            var (c, ft, _, events) = await WithCredsAsync("turn:a");
+            ft.EnqueueResult(Creds("turn:c"));
             c.Relay.Jitter = _ =>
             {
-                c.Relay.GetCredentialsAsync("m1", "us-east").GetAwaiter().GetResult();
+                c.Relay.GetCredentialsAsync("m2", "us-east").GetAwaiter().GetResult();
                 return TimeSpan.FromSeconds(1);
             };
+
+            await c.Relay.HandleDrainingAsync(Notice(Start.AddMinutes(10), "turn:a"), default);
+
+            Assert.Single(events);
+            Assert.Equal("m2", ft.LastRequest!.QueryValue("match_id"));
+        }
+
+        [Fact]
+        public async Task Same_notice_after_a_move_should_do_nothing()
+        {
+            var (c, ft, _, events) = await WithCredsAsync("turn:a");
+            var notice = Notice(Start.AddMinutes(10), "turn:a");
+
+            await c.Relay.HandleDrainingAsync(notice, default);
             await c.Relay.HandleDrainingAsync(notice, default);
 
+            Assert.Single(events);
+            Assert.Equal(2, ft.CallCount);
+        }
+
+        [Fact]
+        public async Task Issued_urls_should_drop_the_oldest_after_64()
+        {
+            var (c, ft, _, events) = await WithCredsAsync("turn:a");
+            for (var i = 0; i < 64; i++)
+            {
+                ft.EnqueueResult(Creds("turn:n" + i));
+                await c.Relay.GetCredentialsAsync("m1", "us-east");
+            }
+
+            await c.Relay.HandleDrainingAsync(Notice(Start.AddMinutes(10), "turn:a"), default);
+
             Assert.Empty(events);
-            Assert.Equal(before + 1, ft.CallCount);
         }
     }
 }
