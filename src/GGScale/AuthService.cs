@@ -65,8 +65,8 @@ namespace GGScale
 
         /// <summary>
         /// Registers a new player. The server mails a verification code and
-        /// answers 202; call <see cref="VerifyAsync"/> with that code before
-        /// the player can log in.
+        /// answers 202; call <see cref="VerifyAsync"/> with that code and the
+        /// same password before the player can log in.
         /// </summary>
         public Task SignupAsync(string email, string password, CancellationToken cancellationToken = default)
         {
@@ -82,8 +82,17 @@ namespace GGScale
             }, cancellationToken);
         }
 
-        /// <summary>Completes email verification with the code mailed at signup.</summary>
-        public async Task<VerifyResult> VerifyAsync(string email, string code, CancellationToken cancellationToken = default)
+        /// <summary>
+        /// Completes email verification with the code mailed at signup or
+        /// <see cref="LinkEmailAsync"/>. The server also checks
+        /// <paramref name="password"/>, so an emailed code alone cannot verify
+        /// a password that someone else chose.
+        /// </summary>
+        /// <param name="email">The address the code was mailed to.</param>
+        /// <param name="code">The code from the verification email.</param>
+        /// <param name="password">The password set at signup or link.</param>
+        /// <param name="cancellationToken">Cancels the request.</param>
+        public async Task<VerifyResult> VerifyAsync(string email, string code, string password, CancellationToken cancellationToken = default)
         {
             var resp = await _transport.CallAsync(new GGRequest
             {
@@ -93,7 +102,8 @@ namespace GGScale
                 ApiKey = _apiKey,
                 Body = JsonValue.NewObject()
                     .Set("email", JsonValue.Of(email))
-                    .Set("code", JsonValue.Of(code)),
+                    .Set("code", JsonValue.Of(code))
+                    .Set("password", JsonValue.Of(password)),
             }, cancellationToken).ConfigureAwait(false);
             return new VerifyResult(resp.Value.OptLong("player_id"), resp.Value.OptBool("verified"));
         }

@@ -148,12 +148,28 @@ namespace GGScale.Tests
             };
             var svc = new AuthService(ft, "k");
 
-            var res = await svc.VerifyAsync("demo@example.com", "123456", CancellationToken.None);
+            var res = await svc.VerifyAsync("demo@example.com", "123456", "correct-horse-battery", CancellationToken.None);
 
             Assert.Equal("/v1/auth/verify", ft.LastRequest!.Path);
             Assert.Equal("123456", ft.LastRequest.Body!.OptString("code"));
             Assert.Equal(7L, res.PlayerId);
             Assert.True(res.Verified);
+        }
+
+        [Fact]
+        public async Task Verify_sends_the_password()
+        {
+            var ft = new FakeTransport
+            {
+                Respond = _ => JsonValue.NewObject()
+                    .Set("player_id", JsonValue.Of(7L))
+                    .Set("verified", JsonValue.True),
+            };
+            var svc = new AuthService(ft, "k");
+
+            await svc.VerifyAsync("demo@example.com", "123456", "correct-horse-battery", CancellationToken.None);
+
+            Assert.Equal("correct-horse-battery", ft.LastRequest!.Body!.OptString("password"));
         }
 
         [Fact]
