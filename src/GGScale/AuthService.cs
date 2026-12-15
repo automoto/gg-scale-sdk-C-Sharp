@@ -296,7 +296,10 @@ namespace GGScale
 
         /// <summary>
         /// Completes a password reset with the mailed code. No player
-        /// session needed.
+        /// session needed. For an email that is not verified yet, the code
+        /// proves the email: a pending signup becomes verified, and an email
+        /// that another player set and did not verify moves to a new player
+        /// with this password.
         /// </summary>
         public Task ConfirmPasswordResetAsync(string email, string code, string newPassword, CancellationToken cancellationToken = default)
         {
