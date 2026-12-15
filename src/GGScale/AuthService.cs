@@ -176,18 +176,26 @@ namespace GGScale
 
         /// <summary>
         /// Attaches a Steam identity (hex-encoded session ticket) to the
-        /// current player. IsConflict when the player's identity cannot be
-        /// replaced or the Steam account is already linked elsewhere.
-        /// Requires a player session.
+        /// current player. A player that has a password must pass it as
+        /// <paramref name="password"/> (400 when absent, 403 when wrong).
+        /// IsConflict when the player's identity cannot be replaced, the
+        /// Steam account is already linked elsewhere, or the player has an
+        /// email or a linked account and no password. Requires a player
+        /// session.
         /// </summary>
-        public Task LinkSteamAsync(string ticket, CancellationToken cancellationToken = default)
+        public Task LinkSteamAsync(string ticket, string? password = null, CancellationToken cancellationToken = default)
         {
+            var body = JsonValue.NewObject().Set("ticket", JsonValue.Of(ticket));
+            if (!string.IsNullOrEmpty(password))
+            {
+                body.Set("password", JsonValue.Of(password!));
+            }
             return Client.CallProtectedAsync(new GGRequest
             {
                 Method = "POST",
                 Path = "/v1/auth/link/steam",
                 Operation = "POST /v1/auth/link/steam",
-                Body = JsonValue.NewObject().Set("ticket", JsonValue.Of(ticket)),
+                Body = body,
             }, cancellationToken);
         }
 
