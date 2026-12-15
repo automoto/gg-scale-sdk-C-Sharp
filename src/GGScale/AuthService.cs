@@ -85,23 +85,28 @@ namespace GGScale
 
         /// <summary>
         /// Completes email verification with the mailed code and a password.
-        /// After <see cref="SignupAsync"/>, <paramref name="password"/>
-        /// becomes the player's password. After <see cref="LinkEmailAsync"/>
-        /// or a profile email change (<see cref="ProfilePatch.Email"/>), it
-        /// must be the password the player already has. A wrong password
-        /// fails like a wrong code (400 "invalid email or code") and uses one
-        /// attempt.
+        /// With no session on the client it finishes a
+        /// <see cref="SignupAsync"/>: the server creates the player and
+        /// <paramref name="password"/> becomes its password. With a session
+        /// it puts the email on the signed-in player (after
+        /// <see cref="LinkEmailAsync"/> or a profile email change,
+        /// <see cref="ProfilePatch.Email"/>) and sends the session token; a
+        /// player that has a password must pass its current password. To
+        /// create a separate player while signed in, clear the session
+        /// first. A wrong password fails like a wrong code (400 "invalid
+        /// email or code") and uses one attempt.
         /// </summary>
         /// <param name="email">The address the code was mailed to.</param>
         /// <param name="code">The code from the verification email.</param>
         /// <param name="password">
-        /// The password to set (signup), or the player's current password
-        /// (link, profile email change).
+        /// The password to set (signup, or link on a player with no
+        /// password), or the player's current password (profile email
+        /// change).
         /// </param>
         /// <param name="cancellationToken">Cancels the request.</param>
         public async Task<VerifyResult> VerifyAsync(string email, string code, string password, CancellationToken cancellationToken = default)
         {
-            var resp = await _transport.CallAsync(new GGRequest
+            var request = new GGRequest
             {
                 Method = "POST",
                 Path = "/v1/auth/verify",
@@ -111,8 +116,11 @@ namespace GGScale
                     .Set("email", JsonValue.Of(email))
                     .Set("code", JsonValue.Of(code))
                     .Set("password", JsonValue.Of(password)),
-            }, cancellationToken).ConfigureAwait(false);
-            return new VerifyResult(resp.Value.OptLong("player_id"), resp.Value.OptBool("verified"));
+            };
+            var value = _client?.Session != null
+                ? await _client.CallProtectedAsync(request, cancellationToken).ConfigureAwait(false)
+                : (await _transport.CallAsync(request, cancellationToken).ConfigureAwait(false)).Value;
+            return new VerifyResult(value.OptLong("player_id"), value.OptBool("verified"));
         }
 
         /// <summary>

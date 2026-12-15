@@ -173,6 +173,26 @@ namespace GGScale.Tests
         }
 
         [Fact]
+        public async Task Verify_sends_the_session_token_only_when_signed_in()
+        {
+            var ft = new FakeTransport
+            {
+                Respond = _ => JsonValue.NewObject()
+                    .Set("player_id", JsonValue.Of(7L))
+                    .Set("verified", JsonValue.True),
+            };
+            var client = new GGScaleClient(new GGScaleClientOptions { ApiKey = "pk", Transport = ft });
+
+            await client.Auth.VerifyAsync("demo@example.com", "123456", "correct-horse-battery", CancellationToken.None);
+            var signedOut = ft.LastRequest!.SessionToken;
+            client.SetSession(new Session("tok", "ref", 1, DateTimeOffset.UtcNow.AddHours(1)));
+            await client.Auth.VerifyAsync("demo@example.com", "123456", "correct-horse-battery", CancellationToken.None);
+
+            Assert.Null(signedOut);
+            Assert.Equal("tok", ft.LastRequest!.SessionToken);
+        }
+
+        [Fact]
         public async Task Refresh_rotates_session()
         {
             var ft = new FakeTransport { Respond = _ => Canned.Session(access: "new.jwt", refresh: "rotated") };
