@@ -66,7 +66,8 @@ namespace GGScale
         /// <summary>
         /// Registers a new player. The server mails a verification code and
         /// answers 202; call <see cref="VerifyAsync"/> with that code and the
-        /// same password before the player can log in.
+        /// password before the player can log in. The server keeps the
+        /// password that <see cref="VerifyAsync"/> sends.
         /// </summary>
         public Task SignupAsync(string email, string password, CancellationToken cancellationToken = default)
         {
@@ -83,14 +84,20 @@ namespace GGScale
         }
 
         /// <summary>
-        /// Completes email verification with the code mailed at signup or
-        /// <see cref="LinkEmailAsync"/>. The server also checks
-        /// <paramref name="password"/>, so an emailed code alone cannot verify
-        /// a password that someone else chose.
+        /// Completes email verification with the mailed code and a password.
+        /// After <see cref="SignupAsync"/>, <paramref name="password"/>
+        /// becomes the player's password. After <see cref="LinkEmailAsync"/>
+        /// or a profile email change (<see cref="ProfilePatch.Email"/>), it
+        /// must be the password the player already has. A wrong password
+        /// fails like a wrong code (400 "invalid email or code") and uses one
+        /// attempt.
         /// </summary>
         /// <param name="email">The address the code was mailed to.</param>
         /// <param name="code">The code from the verification email.</param>
-        /// <param name="password">The password set at signup or link.</param>
+        /// <param name="password">
+        /// The password to set (signup), or the player's current password
+        /// (link, profile email change).
+        /// </param>
         /// <param name="cancellationToken">Cancels the request.</param>
         public async Task<VerifyResult> VerifyAsync(string email, string code, string password, CancellationToken cancellationToken = default)
         {
@@ -141,8 +148,9 @@ namespace GGScale
         /// <summary>
         /// Attaches email/password credentials to the current (anonymous)
         /// player so the identity survives device changes. The server
-        /// mails a verification code and answers 202. IsConflict when the
-        /// player already has credentials or the email is taken.
+        /// mails a verification code and answers 202; finish with
+        /// <see cref="VerifyAsync"/>, the code, and this password. IsConflict
+        /// when the player already has credentials or the email is taken.
         /// Requires a player session.
         /// </summary>
         public Task LinkEmailAsync(string email, string password, CancellationToken cancellationToken = default)

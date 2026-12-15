@@ -71,7 +71,11 @@ namespace GGScale
     /// </summary>
     public sealed class ProfilePatch
     {
-        /// <summary>New email; setting it triggers a fresh verification mail.</summary>
+        /// <summary>
+        /// New email; setting it triggers a fresh verification mail. Finish
+        /// with <see cref="AuthService.VerifyAsync"/>, the code, and the
+        /// player's current password.
+        /// </summary>
         public string? Email { get; set; }
 
         /// <summary>New XUID.</summary>
