@@ -112,7 +112,7 @@ namespace GGScale.Tests
             {
                 if (req.Path == "/v1/auth/refresh")
                 {
-                    return Canned.Session(access: "fresh");
+                    return Canned.Session(playerId: 9, access: "fresh");
                 }
                 protectedCalls++;
                 if (protectedCalls == 1)
@@ -129,6 +129,32 @@ namespace GGScale.Tests
             Assert.True(got.OptBool("ok"));
             Assert.Equal(2, protectedCalls);
             Assert.Equal(1, ft.CountForPath("/v1/auth/refresh"));
+        }
+
+        [Fact]
+        public async Task CallProtected_does_not_retry_as_a_different_player()
+        {
+            var ft = new FakeTransport();
+            GGScaleClient? c = null;
+            var protectedCalls = 0;
+            ft.Respond = req =>
+            {
+                if (req.Path == "/v1/auth/refresh")
+                {
+                    return Canned.Session(access: "fresh");
+                }
+                protectedCalls++;
+                c!.SetSession(new Session("other", "rt2", 2, DateTimeOffset.UtcNow.AddHours(1)));
+                throw new GGScaleException(401, "", "unauthorized");
+            };
+            c = NewClient(ft);
+            c.SetSession(new Session("stale", "rt", 1, DateTimeOffset.UtcNow.AddHours(1)));
+
+            var ex = await Assert.ThrowsAsync<GGScaleException>(() =>
+                c.CallProtectedAsync(new GGRequest { Method = "GET", Path = "/v1/x" }, CancellationToken.None));
+
+            Assert.Equal(401, ex.Status);
+            Assert.Equal(1, protectedCalls);
         }
 
         [Fact]
