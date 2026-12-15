@@ -282,7 +282,7 @@ namespace GGScale
         internal async Task<JsonValue> CallProtectedAsync(GGRequest request, CancellationToken cancellationToken)
         {
             await RefreshIfNeededAsync(cancellationToken).ConfigureAwait(false);
-            AttachSession(request);
+            var player = AttachSession(request);
             request.RetryOn401Pending = true;
             try
             {
@@ -307,6 +307,19 @@ namespace GGScale
                     {
                         _retrying.EmitDeferredCompletion(request, ex.Status, ex.Kind, ex.Code);
                         throw ex; // surface the original 401
+                    }
+                    // The retry must run as the same player. If another
+                    // player signed in on this client meanwhile, the first
+                    // 401 goes back to the caller.
+                    Session? now;
+                    lock (_sessionLock)
+                    {
+                        now = _session;
+                    }
+                    if (now == null || (player != 0 && now.PlayerId != player))
+                    {
+                        _retrying.EmitDeferredCompletion(request, ex.Status, ex.Kind, ex.Code);
+                        throw;
                     }
                     AttachSession(request);
                     var retried = await Transport.CallAsync(request, cancellationToken).ConfigureAwait(false);
@@ -344,11 +357,12 @@ namespace GGScale
             }
         }
 
-        private void AttachSession(GGRequest request)
+        private long AttachSession(GGRequest request)
         {
             var session = RequireSession();
             request.ApiKey = ApiKey;
             request.SessionToken = session.AccessToken;
+            return session.PlayerId;
         }
 
         internal Task RefreshIfNeededAsync(CancellationToken cancellationToken)
