@@ -148,7 +148,7 @@ namespace GGScale.Tests
             };
             var svc = new AuthService(ft, "k");
 
-            var res = await svc.VerifyAsync("demo@example.com", "123456", "correct-horse-battery", CancellationToken.None);
+            var res = await svc.VerifyAsync("demo@example.com", "123456", "correct-horse-battery", cancellationToken: CancellationToken.None);
 
             Assert.Equal("/v1/auth/verify", ft.LastRequest!.Path);
             Assert.Equal("123456", ft.LastRequest.Body!.OptString("code"));
@@ -167,7 +167,7 @@ namespace GGScale.Tests
             };
             var svc = new AuthService(ft, "k");
 
-            await svc.VerifyAsync("demo@example.com", "123456", "correct-horse-battery", CancellationToken.None);
+            await svc.VerifyAsync("demo@example.com", "123456", "correct-horse-battery", cancellationToken: CancellationToken.None);
 
             Assert.Equal("correct-horse-battery", ft.LastRequest!.Body!.OptString("password"));
         }
@@ -183,13 +183,33 @@ namespace GGScale.Tests
             };
             var client = new GGScaleClient(new GGScaleClientOptions { ApiKey = "pk", Transport = ft });
 
-            await client.Auth.VerifyAsync("demo@example.com", "123456", "correct-horse-battery", CancellationToken.None);
+            await client.Auth.VerifyAsync("demo@example.com", "123456", "correct-horse-battery", cancellationToken: CancellationToken.None);
             var signedOut = ft.LastRequest!.SessionToken;
             client.SetSession(new Session("tok", "ref", 1, DateTimeOffset.UtcNow.AddHours(1)));
-            await client.Auth.VerifyAsync("demo@example.com", "123456", "correct-horse-battery", CancellationToken.None);
+            await client.Auth.VerifyAsync("demo@example.com", "123456", "correct-horse-battery", cancellationToken: CancellationToken.None);
 
             Assert.Null(signedOut);
             Assert.Equal("tok", ft.LastRequest!.SessionToken);
+        }
+
+        [Fact]
+        public async Task Verify_sends_the_identity_proof()
+        {
+            var ft = new FakeTransport
+            {
+                Respond = _ => JsonValue.NewObject()
+                    .Set("player_id", JsonValue.Of(7L))
+                    .Set("verified", JsonValue.True),
+            };
+            var svc = new AuthService(ft, "k");
+
+            await svc.VerifyAsync("demo@example.com", "123456", "pw-12345", "14000000abcd", null, CancellationToken.None);
+            var steam = ft.LastRequest!.Body!.ToString();
+            await svc.VerifyAsync("demo@example.com", "123456", "pw-12345", null, "a.b.c", CancellationToken.None);
+            var custom = ft.LastRequest!.Body!.ToString();
+
+            Assert.Equal("{\"email\":\"demo@example.com\",\"code\":\"123456\",\"password\":\"pw-12345\",\"steam_ticket\":\"14000000abcd\"}", steam);
+            Assert.Equal("{\"email\":\"demo@example.com\",\"code\":\"123456\",\"password\":\"pw-12345\",\"custom_token\":\"a.b.c\"}", custom);
         }
 
         [Fact]

@@ -103,19 +103,37 @@ namespace GGScale
         /// password), or the player's current password (profile email
         /// change).
         /// </param>
+        /// <param name="steamTicket">
+        /// A fresh Steam session ticket (hex). A signed-in player that signs
+        /// in with Steam and has no password must prove that identity again
+        /// (400 when absent, 403 when it is for a different account).
+        /// </param>
+        /// <param name="customToken">
+        /// A fresh custom token, for a signed-in player that signs in with a
+        /// custom token and has no password.
+        /// </param>
         /// <param name="cancellationToken">Cancels the request.</param>
-        public async Task<VerifyResult> VerifyAsync(string email, string code, string password, CancellationToken cancellationToken = default)
+        public async Task<VerifyResult> VerifyAsync(string email, string code, string password, string? steamTicket = null, string? customToken = null, CancellationToken cancellationToken = default)
         {
+            var body = JsonValue.NewObject()
+                .Set("email", JsonValue.Of(email))
+                .Set("code", JsonValue.Of(code))
+                .Set("password", JsonValue.Of(password));
+            if (!string.IsNullOrEmpty(steamTicket))
+            {
+                body.Set("steam_ticket", JsonValue.Of(steamTicket!));
+            }
+            if (!string.IsNullOrEmpty(customToken))
+            {
+                body.Set("custom_token", JsonValue.Of(customToken!));
+            }
             var request = new GGRequest
             {
                 Method = "POST",
                 Path = "/v1/auth/verify",
                 Operation = "POST /v1/auth/verify",
                 ApiKey = _apiKey,
-                Body = JsonValue.NewObject()
-                    .Set("email", JsonValue.Of(email))
-                    .Set("code", JsonValue.Of(code))
-                    .Set("password", JsonValue.Of(password)),
+                Body = body,
             };
             var value = _client?.Session != null
                 ? await _client.CallProtectedAsync(request, cancellationToken).ConfigureAwait(false)
@@ -176,18 +194,26 @@ namespace GGScale
 
         /// <summary>
         /// Attaches a Steam identity (hex-encoded session ticket) to the
-        /// current player. IsConflict when the player's identity cannot be
-        /// replaced or the Steam account is already linked elsewhere.
-        /// Requires a player session.
+        /// current player. A player that has a password must pass it as
+        /// <paramref name="password"/> (400 when absent, 403 when wrong).
+        /// IsConflict when the player's identity cannot be replaced, the
+        /// Steam account is already linked elsewhere, or the player has an
+        /// email or a linked account and no password. Requires a player
+        /// session.
         /// </summary>
-        public Task LinkSteamAsync(string ticket, CancellationToken cancellationToken = default)
+        public Task LinkSteamAsync(string ticket, string? password = null, CancellationToken cancellationToken = default)
         {
+            var body = JsonValue.NewObject().Set("ticket", JsonValue.Of(ticket));
+            if (!string.IsNullOrEmpty(password))
+            {
+                body.Set("password", JsonValue.Of(password!));
+            }
             return Client.CallProtectedAsync(new GGRequest
             {
                 Method = "POST",
                 Path = "/v1/auth/link/steam",
                 Operation = "POST /v1/auth/link/steam",
-                Body = JsonValue.NewObject().Set("ticket", JsonValue.Of(ticket)),
+                Body = body,
             }, cancellationToken);
         }
 

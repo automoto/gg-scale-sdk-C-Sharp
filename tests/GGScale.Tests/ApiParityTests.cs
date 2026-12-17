@@ -393,6 +393,17 @@ namespace GGScale.Tests
         }
 
         [Fact]
+        public async Task LinkSteam_posts_the_password_when_given()
+        {
+            var ft = new FakeTransport();
+            using var client = NewClientWithSession(ft);
+
+            await client.Auth.LinkSteamAsync("14000000abcd", "password1");
+
+            Assert.Equal("{\"ticket\":\"14000000abcd\",\"password\":\"password1\"}", ft.LastRequest!.Body!.ToString());
+        }
+
+        [Fact]
         public async Task ChangePassword_posts_current_and_new()
         {
             var ft = new FakeTransport();
