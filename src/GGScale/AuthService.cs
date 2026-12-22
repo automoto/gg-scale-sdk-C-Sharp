@@ -335,8 +335,8 @@ namespace GGScale
         /// code and always answers 202, so the answer does not show whether
         /// the account exists. A player with no password gets a code only
         /// when an invite made it, so the reset gives that player its first
-        /// password. A player that signs in with Steam or a custom token gets
-        /// no code. No player session needed.
+        /// password. A Steam or custom-token player with no password gets no
+        /// code. No player session needed.
         /// </summary>
         public Task RequestPasswordResetAsync(string email, CancellationToken cancellationToken = default)
         {
