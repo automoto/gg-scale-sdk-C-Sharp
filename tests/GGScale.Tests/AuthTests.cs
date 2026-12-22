@@ -237,5 +237,67 @@ namespace GGScale.Tests
             Assert.Equal("/v1/auth/logout", ft.LastRequest!.Path);
             Assert.Equal("refresh", ft.LastRequest.Body!.OptString("refresh_token"));
         }
+
+        private static GGScaleClient SignedInClient(FakeTransport ft)
+        {
+            var client = new GGScaleClient(new GGScaleClientOptions { ApiKey = "k", Transport = ft });
+            client.SetSession(new Session("tok", "ref", 1, DateTimeOffset.UtcNow.AddHours(1)));
+            return client;
+        }
+
+        [Fact]
+        public async Task Logout_clears_the_session_of_its_own_refresh_token()
+        {
+            var ft = new FakeTransport();
+            using var client = SignedInClient(ft);
+
+            await client.Auth.LogoutAsync("ref");
+
+            Assert.Null(client.Session);
+        }
+
+        [Fact]
+        public async Task Logout_keeps_the_session_for_another_refresh_token()
+        {
+            var ft = new FakeTransport();
+            using var client = SignedInClient(ft);
+
+            await client.Auth.LogoutAsync("another-device");
+
+            Assert.Equal("ref", client.Session!.RefreshToken);
+        }
+
+        [Fact]
+        public async Task ChangePassword_clears_the_session_when_it_succeeds()
+        {
+            var ft = new FakeTransport();
+            using var client = SignedInClient(ft);
+
+            await client.Auth.ChangePasswordAsync("old-password", "new-password");
+
+            Assert.Null(client.Session);
+        }
+
+        [Fact]
+        public async Task ChangePassword_keeps_the_session_when_it_fails()
+        {
+            var ft = new FakeTransport { Respond = _ => throw new GGScaleException(403, "", "password incorrect") };
+            using var client = SignedInClient(ft);
+
+            await Assert.ThrowsAsync<GGScaleException>(() => client.Auth.ChangePasswordAsync("wrong-password", "new-password"));
+
+            Assert.NotNull(client.Session);
+        }
+
+        [Fact]
+        public async Task Disable_clears_the_session_when_it_succeeds()
+        {
+            var ft = new FakeTransport();
+            using var client = SignedInClient(ft);
+
+            await client.Auth.DisableAsync("pw");
+
+            Assert.Null(client.Session);
+        }
     }
 }

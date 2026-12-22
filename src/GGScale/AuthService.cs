@@ -94,7 +94,11 @@ namespace GGScale
         /// player that has a password must pass its current password. To
         /// create a separate player while signed in, clear the session
         /// first. A wrong password fails like a wrong code (400 "invalid
-        /// email or code") and uses one attempt.
+        /// email or code") and uses one attempt. When no player account has
+        /// the address, the server makes one and links the player to it.
+        /// When a player account has it already, the player gets no link: an
+        /// invite from the studio links it. When that player account is
+        /// banned in the tenant, the call fails with 403 and changes nothing.
         /// </summary>
         /// <param name="email">The address the code was mailed to.</param>
         /// <param name="code">The code from the verification email.</param>
@@ -158,17 +162,27 @@ namespace GGScale
             return Session.FromJson(resp.Value);
         }
 
-        /// <summary>Revokes the given refresh token.</summary>
-        public Task LogoutAsync(string refreshToken, CancellationToken cancellationToken = default)
+        /// <summary>
+        /// Ends the session of the given refresh token. When the token is the
+        /// client's own, the client also clears its session. Send the newest
+        /// refresh token only: the server treats a token that a refresh
+        /// already replaced as stolen and ends every session of the player in
+        /// the game, this client's too.
+        /// </summary>
+        public async Task LogoutAsync(string refreshToken, CancellationToken cancellationToken = default)
         {
-            return _transport.CallAsync(new GGRequest
+            await _transport.CallAsync(new GGRequest
             {
                 Method = "POST",
                 Path = "/v1/auth/logout",
                 Operation = "POST /v1/auth/logout",
                 ApiKey = _apiKey,
                 Body = JsonValue.NewObject().Set("refresh_token", JsonValue.Of(refreshToken)),
-            }, cancellationToken);
+            }, cancellationToken).ConfigureAwait(false);
+            if (_client?.Session?.RefreshToken == refreshToken)
+            {
+                _client.SetSession(null);
+            }
         }
 
         /// <summary>
@@ -219,11 +233,13 @@ namespace GGScale
 
         /// <summary>
         /// Changes the calling player's password. Requires a player
-        /// session and the current password.
+        /// session and the current password. The server then ends every
+        /// session of the player, this one too, so the client clears its
+        /// session on success. Sign in again with the new password.
         /// </summary>
-        public Task ChangePasswordAsync(string currentPassword, string newPassword, CancellationToken cancellationToken = default)
+        public async Task ChangePasswordAsync(string currentPassword, string newPassword, CancellationToken cancellationToken = default)
         {
-            return Client.CallProtectedAsync(new GGRequest
+            await Client.CallProtectedAsync(new GGRequest
             {
                 Method = "POST",
                 Path = "/v1/auth/password",
@@ -231,37 +247,40 @@ namespace GGScale
                 Body = JsonValue.NewObject()
                     .Set("current_password", JsonValue.Of(currentPassword))
                     .Set("new_password", JsonValue.Of(newPassword)),
-            }, cancellationToken);
+            }, cancellationToken).ConfigureAwait(false);
+            Client.SetSession(null);
         }
 
         /// <summary>
         /// Disables the calling player's account and revokes every
-        /// session. Irreversible from the client — only tenant support can
-        /// re-enable. Requires a player session. Credentialed accounts must
+        /// session, so the client clears its session on success. The client
+        /// cannot undo it; only tenant support can enable the player again.
+        /// Requires a player session. Credentialed accounts must
         /// re-authenticate with their password (400 when omitted, 403 when
         /// wrong); passwordless players (e.g. anonymous) disable on the
-        /// session alone — pass null.
+        /// session alone, so pass null.
         /// </summary>
-        public Task DisableAsync(string? password = null, CancellationToken cancellationToken = default)
+        public async Task DisableAsync(string? password = null, CancellationToken cancellationToken = default)
         {
             var body = JsonValue.NewObject();
             if (!string.IsNullOrEmpty(password))
             {
                 body.Set("password", JsonValue.Of(password!));
             }
-            return Client.CallProtectedAsync(new GGRequest
+            await Client.CallProtectedAsync(new GGRequest
             {
                 Method = "POST",
                 Path = "/v1/auth/disable",
                 Operation = "POST /v1/auth/disable",
                 Body = body,
-            }, cancellationToken);
+            }, cancellationToken).ConfigureAwait(false);
+            Client.SetSession(null);
         }
 
         /// <summary>
         /// Schedules permanent deletion of the calling player's data in this
         /// project. The server revokes every session, so the client clears
-        /// its session on success. Data in other projects and the global
+        /// its session on success. Data in other projects and the player
         /// account stay. Credentialed players must send their password;
         /// anonymous players pass null. Players with credentials can call
         /// <see cref="CancelDeleteAsync"/> until the purge runs. A second
@@ -313,8 +332,11 @@ namespace GGScale
 
         /// <summary>
         /// Starts an in-client password reset: the server mails a reset
-        /// code and always answers 202, revealing nothing about account
-        /// existence. No player session needed.
+        /// code and always answers 202, so the answer does not show whether
+        /// the account exists. A player with no password gets a code only
+        /// when an invite made it, so the reset gives that player its first
+        /// password. A player that signs in with Steam or a custom token gets
+        /// no code. No player session needed.
         /// </summary>
         public Task RequestPasswordResetAsync(string email, CancellationToken cancellationToken = default)
         {
@@ -329,9 +351,10 @@ namespace GGScale
         }
 
         /// <summary>
-        /// Completes a password reset with the mailed code. No player
-        /// session needed. A reset works only for a verified email; a
-        /// person whose signup is not verified yet signs up again.
+        /// Completes a password reset with the mailed code, and the server
+        /// ends every session of the player. No player session needed. A
+        /// reset works only for a verified email; a person whose signup is
+        /// not verified yet signs up again.
         /// </summary>
         public Task ConfirmPasswordResetAsync(string email, string code, string newPassword, CancellationToken cancellationToken = default)
         {

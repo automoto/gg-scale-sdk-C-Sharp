@@ -43,7 +43,7 @@ namespace GGScale
         /// <summary>The edge id (used as the paging cursor).</summary>
         public long Id { get; }
 
-        /// <summary>The friend's global account id (UUID).</summary>
+        /// <summary>The friend's player account id (UUID).</summary>
         public string AccountId { get; }
 
         /// <summary>The friend's player id in this project, when they have one.</summary>
@@ -53,8 +53,9 @@ namespace GGScale
         public string Status { get; }
 
         /// <summary>
-        /// The friend's email. The server sets it only for accepted
-        /// friends; pending and blocked entries have no email (null).
+        /// The friend's email. The server sets it only for an accepted
+        /// friend whose player account has a linked player in this project
+        /// that is not disabled. Other entries have no email (null).
         /// </summary>
         public string? Email { get; }
 
