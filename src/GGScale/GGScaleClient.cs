@@ -48,7 +48,7 @@ namespace GGScale
         public TimeSpan? OverallTimeout { get; set; }
 
         /// <summary>
-        /// Maximum response body size in bytes. Null uses 4 MiB. Ignored
+        /// Maximum response body size in bytes. Null uses 64 MiB. Ignored
         /// when <see cref="Transport"/> is supplied.
         /// </summary>
         public long? MaxResponseBytes { get; set; }

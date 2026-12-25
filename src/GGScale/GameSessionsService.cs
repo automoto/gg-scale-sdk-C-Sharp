@@ -384,10 +384,12 @@ namespace GGScale
         }
 
         /// <summary>
-        /// Marks the caller live and returns the roster with stale peers
-        /// pruned. qos optionally updates the caller's connection-quality
-        /// blob; null leaves the stored value untouched. Call roughly every
-        /// 30 seconds while in the session.
+        /// Marks the caller live and returns the active peers. qos optionally
+        /// updates the caller's connection-quality blob; null leaves the
+        /// stored value untouched. Call every 10 seconds or less while in the
+        /// session: a peer with no heartbeat for 30 seconds is not active, and
+        /// another player can take its place. The call then fails with
+        /// IsConflict (session is full).
         /// </summary>
         public async Task<IReadOnlyList<GameSessionPeer>> HeartbeatAsync(string sessionId, JsonValue? qos = null, CancellationToken cancellationToken = default)
         {

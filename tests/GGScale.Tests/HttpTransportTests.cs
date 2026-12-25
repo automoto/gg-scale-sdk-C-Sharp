@@ -333,6 +333,19 @@ namespace GGScale.Tests
         }
 
         [Fact]
+        public async Task CallAsync_default_limit_accepts_a_16_MiB_save()
+        {
+            var (t, h) = NewTransport();
+            var save = new string('a', 16777216);
+            h.Body = "{\"value\":\"" + save + "\"}";
+
+            var ex = await Record.ExceptionAsync(
+                () => t.CallAsync(new GGRequest { Method = "PUT", Path = "/v1/x" }, CancellationToken.None));
+
+            Assert.Null(ex);
+        }
+
+        [Fact]
         public async Task CallAsync_parses_retry_after_http_date()
         {
             var clock = new FakeClock();
