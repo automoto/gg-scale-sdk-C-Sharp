@@ -130,7 +130,7 @@ namespace GGScale
             return StorageObject.FromJson(resp);
         }
 
-        /// <summary>Soft-deletes the object at key; a later Get reports IsNotFound.</summary>
+        /// <summary>Deletes the object at key; a later Get reports IsNotFound.</summary>
         public Task DeleteAsync(string key, CancellationToken cancellationToken = default)
         {
             return _client.CallProtectedAsync(new GGRequest

@@ -24,9 +24,9 @@ namespace GGScale
 
         /// <summary>
         /// Maximum response body size in bytes; larger bodies surface as
-        /// <see cref="GGFailureKind.Decode"/>. Default 4 MiB.
+        /// <see cref="GGFailureKind.Decode"/>. Default 64 MiB.
         /// </summary>
-        public long MaxResponseBytes { get; set; } = 4 * 1024 * 1024;
+        public long MaxResponseBytes { get; set; } = 67108864;
     }
 
     /// <summary>
