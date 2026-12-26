@@ -43,7 +43,7 @@ namespace GGScale
 
     /// <summary>
     /// Authenticates via POST /v1/auth/custom-token. The token is an
-    /// HS256-signed JWT minted by the tenant carrying an external_id
+    /// EdDSA or RS256 JWT that your backend signs, with an external_id
     /// claim; ggscale verifies it and issues its own session.
     /// </summary>
     public sealed class CustomTokenAuth : IAuthenticator
