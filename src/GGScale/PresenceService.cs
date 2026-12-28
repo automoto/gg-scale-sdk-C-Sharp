@@ -16,8 +16,9 @@ namespace GGScale
         /// <summary>
         /// Publishes the calling player's presence: a free-form status of
         /// 1–32 characters (e.g. "online", "in_match") and optionally the
-        /// game session they are in. Accepted friends connected to the
-        /// realtime WebSocket receive it as a "presence" message.
+        /// game session they are in (128 characters at most). Accepted friends
+        /// connected to the realtime WebSocket receive it as a "presence"
+        /// message.
         /// </summary>
         public Task SetAsync(string status, string? sessionId = null, CancellationToken cancellationToken = default)
         {

@@ -47,6 +47,17 @@ VALUES (1, 1, 1, 'integration', 'desc'),
        (2, 1, 1, 'integration-paging', 'desc')
 ON CONFLICT (id) DO NOTHING;
 
+-- A player with a verified email, for the test that cancels a deletion. The
+-- stack sends no mail, so a test cannot verify an email itself. The password
+-- is "correct-horse-battery-staple".
+INSERT INTO project_players (tenant_id, project_id, external_id, identity_kind, email, password_hash, email_verified_at)
+SELECT 1, 1, 'it-verified-email', 'generated', 'verified@example.com',
+       '$2a$10$oV62S1tZse4mXbjLnG4oyeHShvzVpIGQSq3GjjkMkg.KuNB4Sm6Z2', now()
+WHERE NOT EXISTS (
+    SELECT 1 FROM project_players
+    WHERE tenant_id = 1 AND project_id = 1 AND external_id = 'it-verified-email'
+);
+
 -- Keep the sequences ahead of the explicit ids above.
 SELECT setval('tenants_id_seq',      GREATEST(1, (SELECT max(id) FROM tenants)));
 SELECT setval('projects_id_seq',     GREATEST(1, (SELECT max(id) FROM projects)));

@@ -458,7 +458,7 @@ namespace GGScale
             }, cancellationToken);
         }
 
-        /// <summary>Removes every member. Leader only.</summary>
+        /// <summary>Removes every member. Leader only. The server does not check <paramref name="expectedVersion"/> from v0.11.6 on.</summary>
         public Task<Party> DisbandAsync(long partyId, long expectedVersion, CancellationToken cancellationToken = default) =>
             PartyAsync(new GGRequest
             {
@@ -471,7 +471,8 @@ namespace GGScale
         /// <summary>
         /// Keeps the caller in the party and returns the full party. Each
         /// member must call it within 30 seconds or the server removes the
-        /// member. <see cref="WatchAsync"/> calls it for you.
+        /// member. <see cref="WatchAsync"/> calls it for you. The server does
+        /// not check <paramref name="expectedVersion"/> from v0.11.6 on.
         /// </summary>
         public Task<Party> HeartbeatAsync(long partyId, long expectedVersion, CancellationToken cancellationToken = default) =>
             PartyAsync(new GGRequest
@@ -497,7 +498,7 @@ namespace GGScale
                 Body = JsonValue.NewObject().Set("code", JsonValue.Of(code ?? string.Empty)),
             }, cancellationToken);
 
-        /// <summary>Removes the caller from the party.</summary>
+        /// <summary>Removes the caller from the party. The server does not check <paramref name="expectedVersion"/> from v0.11.6 on.</summary>
         public Task<Party> LeaveAsync(long partyId, long expectedVersion, CancellationToken cancellationToken = default) =>
             PartyAsync(new GGRequest
             {
@@ -522,7 +523,7 @@ namespace GGScale
                     .Set("properties", (properties ?? new PartyProperties()).ToJson()),
             }, cancellationToken);
 
-        /// <summary>Removes <paramref name="playerId"/> from the party. Leader only.</summary>
+        /// <summary>Removes <paramref name="playerId"/> from the party. Leader only. The server does not check <paramref name="expectedVersion"/> from v0.11.6 on.</summary>
         public Task<Party> KickAsync(long partyId, long expectedVersion, long playerId, CancellationToken cancellationToken = default) =>
             PartyAsync(new GGRequest
             {
@@ -569,6 +570,7 @@ namespace GGScale
         /// <summary>
         /// Invites an accepted friend. Leader only. A re-invite of a pending
         /// invite only makes its expiry later and sends no new event.
+        /// IsConflict when the friend is in the party already.
         /// </summary>
         public async Task<PartyInvite> InviteFriendAsync(long partyId, long expectedVersion, long playerId, CancellationToken cancellationToken = default)
         {

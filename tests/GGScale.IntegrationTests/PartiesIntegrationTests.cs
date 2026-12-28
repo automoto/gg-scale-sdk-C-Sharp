@@ -161,21 +161,23 @@ namespace GGScale.IntegrationTests
     [Collection("integration")]
     public class DeleteIntegrationTests
     {
+        // From integration/seed.sql: only a player with a verified email can
+        // cancel, and this stack sends no mail with a code.
+        private const string Email = "verified@example.com";
         private const string Password = "correct-horse-battery-staple";
 
         [Fact]
         public async Task Request_delete_then_cancel_with_credentials()
         {
-            using var c = await Throwaway.PlayerAsync();
-            var email = "delete-" + Guid.NewGuid().ToString("N") + "@example.com";
-            await c.Auth.LinkEmailAsync(email, Password);
+            using var c = new GGScaleClient(new GGScaleClientOptions { BaseUrl = ItFixture.BaseUrl, ApiKey = ItFixture.PublishableKey });
+            await c.LoginAsync(new EmailPasswordAuth(c.Transport, ItFixture.PublishableKey, Email, Password));
 
             var pending = await c.Auth.RequestDeleteAsync(Password);
             Assert.True(pending.ScheduledPurgeAt > pending.DeleteRequestedAt, "the purge is a grace period out");
             Assert.Null(c.Session);
 
-            await c.Auth.CancelDeleteAsync(email, Password);
-            var again = await Assert.ThrowsAsync<GGScaleException>(() => c.Auth.CancelDeleteAsync(email, Password));
+            await c.Auth.CancelDeleteAsync(Email, Password);
+            var again = await Assert.ThrowsAsync<GGScaleException>(() => c.Auth.CancelDeleteAsync(Email, Password));
 
             Assert.True(again.IsNotFound, "no deletion is pending after the cancel: " + again.Message);
         }
