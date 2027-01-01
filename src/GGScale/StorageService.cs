@@ -25,7 +25,11 @@ namespace GGScale
         /// <summary>The stored raw JSON value.</summary>
         public JsonValue Value { get; }
 
-        /// <summary>The version used for optimistic concurrency (If-Match).</summary>
+        /// <summary>
+        /// The version used for optimistic concurrency (If-Match). It changes
+        /// on each write. Give it back to PutAsync and do not calculate with
+        /// it: a new object does not start at 1.
+        /// </summary>
         public long Version { get; }
 
         /// <summary>Last write time.</summary>

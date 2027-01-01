@@ -111,6 +111,41 @@ namespace GGScale.Tests
         }
 
         [Fact]
+        public async Task RemoveByAccount_deletes_the_account_route()
+        {
+            var ft = new FakeTransport();
+            var c = TestClients.WithSession(ft);
+
+            await c.Friends.RemoveByAccountAsync("9a1e3f60-0000-0000-0000-000000000002");
+
+            Assert.Equal("DELETE", ft.LastRequest!.Method);
+            Assert.Equal("/v1/friends/accounts/9a1e3f60-0000-0000-0000-000000000002", ft.LastRequest.Path);
+        }
+
+        [Fact]
+        public async Task UnblockByAccount_posts_to_the_account_route()
+        {
+            var ft = new FakeTransport { Respond = _ => JsonValue.NewObject().Set("status", JsonValue.Of("unblocked")) };
+            var c = TestClients.WithSession(ft);
+
+            await c.Friends.UnblockByAccountAsync("9a1e3f60-0000-0000-0000-000000000002");
+
+            Assert.Equal("POST", ft.LastRequest!.Method);
+            Assert.Equal("/v1/friends/accounts/9a1e3f60-0000-0000-0000-000000000002/unblock", ft.LastRequest.Path);
+        }
+
+        [Fact]
+        public async Task RemoveByAccount_escapes_the_id()
+        {
+            var ft = new FakeTransport();
+            var c = TestClients.WithSession(ft);
+
+            await c.Friends.RemoveByAccountAsync("a/b");
+
+            Assert.Equal("/v1/friends/accounts/a%2Fb", ft.LastRequest!.Path);
+        }
+
+        [Fact]
         public async Task Accept_conflict_maps_to_IsConflict()
         {
             var ft = new FakeTransport { Respond = _ => throw new GGScaleException(409, "", "illegal transition") };

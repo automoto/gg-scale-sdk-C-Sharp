@@ -55,13 +55,12 @@ namespace GGScale.IntegrationTests
             _username = username;
         }
 
-        /// <summary>Allocates on <paramref name="url"/>, which must be one of creds.Urls.</summary>
+        /// <summary>
+        /// Allocates on <paramref name="url"/>. The credentials work on each
+        /// relay of the stack, also on one that creds.Urls does not list.
+        /// </summary>
         public static async Task<TurnClient> AllocateAsync(RelayCredentials creds, string url, CancellationToken ct)
         {
-            if (!creds.Urls.Contains(url))
-            {
-                throw new ArgumentException($"{url} is not in the credentials' URLs", nameof(url));
-            }
             // "turn:127.0.0.1:13479?transport=udp" -> 127.0.0.1:13479
             var server = IPEndPoint.Parse(url.Substring("turn:".Length).Split('?')[0]);
             var udp = new UdpClient(AddressFamily.InterNetwork);

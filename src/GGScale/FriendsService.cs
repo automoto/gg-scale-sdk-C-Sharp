@@ -125,7 +125,10 @@ namespace GGScale
     /// <summary>
     /// The /v1/friends endpoints. Friendships are account-scoped: both
     /// players need linked (non-anonymous) accounts, otherwise the server
-    /// answers with IsForbidden. Reach it via
+    /// answers with IsForbidden. A friend with no player in this project
+    /// has only <see cref="FriendInfo.AccountId"/>: use
+    /// <see cref="RemoveByAccountAsync"/> and
+    /// <see cref="UnblockByAccountAsync"/> for them. Reach it via
     /// <see cref="GGScaleClient.Friends"/>.
     /// </summary>
     public sealed class FriendsService
@@ -210,7 +213,7 @@ namespace GGScale
         public Task AcceptAsync(long playerId, CancellationToken cancellationToken = default) =>
             PostAsync(new GGRequest { Path = FriendPath(playerId) + "/accept", Operation = "POST /v1/friends/{player_id}/accept" }, cancellationToken);
 
-        /// <summary>Declines a pending (or revokes an accepted) request.</summary>
+        /// <summary>Declines a pending request; IsConflict when not pending. To end an accepted friendship, use RemoveAsync.</summary>
         public Task RejectAsync(long playerId, CancellationToken cancellationToken = default) =>
             PostAsync(new GGRequest { Path = FriendPath(playerId) + "/reject", Operation = "POST /v1/friends/{player_id}/reject" }, cancellationToken);
 
@@ -238,6 +241,29 @@ namespace GGScale
             PostAsync(new GGRequest { Path = FriendPath(playerId) + "/unblock", Operation = "POST /v1/friends/{player_id}/unblock" }, cancellationToken);
 
         /// <summary>
+        /// Does <see cref="RemoveAsync"/> for a <see cref="FriendInfo.AccountId"/>.
+        /// It also works when the other person has no player in this project.
+        /// IsNotFound when there is nothing to remove. Needs server v0.11.6
+        /// or later.
+        /// </summary>
+        public Task RemoveByAccountAsync(string accountId, CancellationToken cancellationToken = default) =>
+            _client.CallProtectedAsync(new GGRequest
+            {
+                Method = "DELETE",
+                Path = FriendAccountPath(accountId),
+                Operation = "DELETE /v1/friends/accounts/{account_id}",
+            }, cancellationToken);
+
+        /// <summary>
+        /// Does <see cref="UnblockAsync"/> for a <see cref="FriendInfo.AccountId"/>.
+        /// It also works when the other person has no player in this project.
+        /// IsNotFound when the caller has no block on that account. Needs
+        /// server v0.11.6 or later.
+        /// </summary>
+        public Task UnblockByAccountAsync(string accountId, CancellationToken cancellationToken = default) =>
+            PostAsync(new GGRequest { Path = FriendAccountPath(accountId) + "/unblock", Operation = "POST /v1/friends/accounts/{account_id}/unblock" }, cancellationToken);
+
+        /// <summary>
         /// Returns the remote addresses an ACCEPTED friend published (see
         /// <see cref="AccountService.SetRemoteAddrsAsync"/>). Non-friends
         /// and blocked pairs get IsForbidden.
@@ -261,5 +287,8 @@ namespace GGScale
 
         private static string FriendPath(long playerId) =>
             "/v1/friends/" + playerId.ToString(CultureInfo.InvariantCulture);
+
+        private static string FriendAccountPath(string accountId) =>
+            "/v1/friends/accounts/" + Uri.EscapeDataString(accountId);
     }
 }

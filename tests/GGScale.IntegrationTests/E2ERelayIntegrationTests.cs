@@ -59,10 +59,14 @@ namespace GGScale.IntegrationTests
             var (host, guest) = await MatchPairAsync("gopher-bash-it", ct);
             foreach (var p in new[] { host, guest })
             {
-                Assert.Equal(new[] { TurnUrl, TurnUrl2 }, p.Creds.Urls.OrderBy(u => u, StringComparer.Ordinal));
+                Assert.Contains(Assert.Single(p.Creds.Urls), new[] { TurnUrl, TurnUrl2 });
                 Assert.Equal(new[] { StunUrl }, p.Creds.StunUrls);
                 Assert.Equal(RelayRegion, p.Creds.Region);
             }
+
+            // One match has one relay.
+            var relayUrl = host.Creds.Urls[0];
+            Assert.Equal(relayUrl, guest.Creds.Urls[0]);
 
             // A long session renews its credentials with KeepFreshAsync; the
             // first callback comes at once. The guest allocates with those.
@@ -75,8 +79,8 @@ namespace GGScale.IntegrationTests
                 }, new RelayCredentialsRequest { MatchId = guest.Match.MatchId, Region = RelayRegion }, keep.Token));
             }
 
-            using var hostTurn = await TurnClient.AllocateAsync(host.Creds, TurnUrl, ct);
-            using var guestTurn = await TurnClient.AllocateAsync(guest.Creds, TurnUrl, ct);
+            using var hostTurn = await TurnClient.AllocateAsync(host.Creds, relayUrl, ct);
+            using var guestTurn = await TurnClient.AllocateAsync(guest.Creds, relayUrl, ct);
             await ConnectThroughRelayAsync(host, guest, hostTurn, guestTurn,
                 GameSessionSignalKind.Offer, GameSessionSignalKind.Answer, ct);
         }
@@ -95,6 +99,7 @@ namespace GGScale.IntegrationTests
             var ct = cts.Token;
 
             var (host, guest) = await MatchPairAsync("gopher-bash-it-failover", ct);
+            // Only relay 2 can drain in this stack, so start there.
             using var hostTurn = await TurnClient.AllocateAsync(host.Creds, TurnUrl2, ct);
             using var guestTurn = await TurnClient.AllocateAsync(guest.Creds, TurnUrl2, ct);
             var (_, guestAddr) = await ConnectThroughRelayAsync(host, guest, hostTurn, guestTurn,
